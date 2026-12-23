@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { UserService } from '@/services/userService';
+import { setSessionCookie } from '@/lib/session';
 
 export async function POST(request: Request) {
   try {
@@ -75,10 +76,13 @@ export async function POST(request: Request) {
       picture || ''
     );
 
-    return NextResponse.json({
+    const loggedInUser = updatedUser || registeredUser;
+    const res = NextResponse.json({
       message: 'Login successful',
-      user: updatedUser || registeredUser,
+      user: loggedInUser,
     });
+    setSessionCookie(res, loggedInUser.id);
+    return res;
   } catch (error: any) {
     console.error('Google OAuth API Error:', error);
     return NextResponse.json(

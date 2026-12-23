@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
 import { SettingsService } from '@/services/settingsService';
+import { requireUser } from '@/lib/session';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const auth = await requireUser(request);
+    if (auth.error) return auth.error;
     const settings = await SettingsService.getSettings();
     return NextResponse.json({ settings });
   } catch (error: any) {
@@ -15,15 +18,10 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
+    const auth = await requireUser(request, ['admin']);
+    if (auth.error) return auth.error;
     const body = await request.json();
-    const { role, ...settingsData } = body;
-
-    if (role === 'support' || role === 'pending') {
-      return NextResponse.json(
-        { message: 'Access Denied: Support and Pending roles have read-only access.' },
-        { status: 403 }
-      );
-    }
+    const { role: _ignored, ...settingsData } = body;
 
     const updated = await SettingsService.updateSettings(settingsData);
     return NextResponse.json({

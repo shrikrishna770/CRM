@@ -1,12 +1,12 @@
 import { Deal } from '@/types';
 import { readJsonData, writeJsonData } from '@/lib/json-db';
-import { connectToDatabase, MongoDeal } from '@/lib/mongodb';
+import { DB_ENABLED, connectToDatabase, MongoDeal } from '@/lib/mongodb';
 
 export class DealService {
   private static FILENAME = 'deals.json';
 
   static async getDeals(): Promise<Deal[]> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const mongoDeals = await MongoDeal.find().sort({ createdAt: -1 }).lean();
@@ -36,7 +36,7 @@ export class DealService {
   }
 
   static async createDeal(dealData: Omit<Deal, 'id' | 'createdAt' | 'updatedAt'>): Promise<Deal> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const id = `dl_${Date.now()}`;
@@ -69,7 +69,7 @@ export class DealService {
   }
 
   static async updateDeal(id: string, updateData: Partial<Deal>): Promise<Deal | null> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const updated: any = await MongoDeal.findOneAndUpdate(
@@ -116,7 +116,7 @@ export class DealService {
   }
 
   static async deleteDeal(id: string): Promise<boolean> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const res = await MongoDeal.deleteOne({ id });

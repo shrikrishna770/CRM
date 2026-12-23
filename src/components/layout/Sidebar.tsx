@@ -26,6 +26,7 @@ const NAV_ITEMS_ICONS = [
   { name: 'Deals', href: '/deals', icon: Kanban },
   { name: 'Leads', href: '/leads', icon: UserPlus },
   { name: 'Tasks', href: '/tasks', icon: CheckSquare },
+  { name: 'Performance', href: '/reports', icon: BarChart3 },
   { name: 'User Roles', href: '/admin/users', icon: ShieldCheck },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
@@ -68,6 +69,9 @@ export const Sidebar: React.FC = () => {
           Main Menu
         </div>
         {NAV_ITEMS_ICONS.map((item) => {
+          if (item.name === 'Performance' && !['admin', 'manager', 'sales_rep'].includes(user?.role || '')) {
+            return null;
+          }
           if (item.name === 'User Roles' && user?.role !== 'admin') {
             return null;
           }

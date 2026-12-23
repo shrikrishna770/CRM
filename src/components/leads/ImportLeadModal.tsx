@@ -4,6 +4,7 @@ import React, { useState, useRef } from 'react';
 import { Button, Card, Input } from '@/components/ui';
 import { LeadStatus, FollowUpStatus } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { useAssignableUsers } from '@/lib/useAssignableUsers';
 import {
   X,
   UploadCloud,
@@ -31,6 +32,9 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const canAssign = user?.role === 'admin' || user?.role === 'manager';
+  const employees = useAssignableUsers(canAssign);
+  const [assigneeId, setAssigneeId] = useState('');
 
   // Manual Form State
   const [companyName, setCompanyName] = useState('');
@@ -120,9 +124,9 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
   };
 
   const downloadSampleTemplate = () => {
-    const sampleHeaders = 'Company Name,User Name,Email,Phone Number,Lead Status,Services,Lead Assign Date,Last Follow Date,Follow Up Status,Remark\n';
-    const sampleRow1 = '"Apex Industries","Robert Chen","robert@apexind.com","+1 (555) 234-5678","Qualified","Cloud Migration, DevOps","2026-07-20","2026-07-25","Scheduled","Client requested proposal for Q3."\n';
-    const sampleRow2 = '"Starlight Corp","Elena Rostova","elena@starlight.io","+1 (555) 876-5432","New","CRM Integration","2026-07-22","2026-07-26","Pending","Initial inquiry from website contact form."\n';
+    const sampleHeaders = 'Company Name,User Name,Email,Phone Number,Lead Status,Services,Lead Assign Date,Last Follow Date,Follow Up Status,Remark,Assigned To\n';
+    const sampleRow1 = '"Apex Industries","Robert Chen","robert@apexind.com","+1 (555) 234-5678","Qualified","Cloud Migration, DevOps","2026-07-20","2026-07-25","Scheduled","Client requested proposal for Q3.","employee1@example.com"\n';
+    const sampleRow2 = '"Starlight Corp","Elena Rostova","elena@starlight.io","+1 (555) 876-5432","New","CRM Integration","2026-07-22","2026-07-26","Pending","Initial inquiry from website contact form.",""\n';
 
     const blob = new Blob([sampleHeaders + sampleRow1 + sampleRow2], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -147,7 +151,7 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
       const res = await fetch('/api/leads/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leads: parsedRows, role: user?.role }),
+        body: JSON.stringify({ leads: parsedRows, assigneeId: assigneeId || undefined }),
       });
 
       const resData = await res.json();
@@ -179,7 +183,7 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          role: user?.role,
+          assigneeId: assigneeId || undefined,
           leads: [
             {
               companyName,
@@ -269,6 +273,26 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
             <span>Manual Lead Entry</span>
           </button>
         </div>
+
+        {/* Assign imported leads (admin / manager) */}
+        {canAssign && (
+          <div className="mt-4">
+            <label className="text-xs font-medium text-slate-300">Assign imported leads to</label>
+            <select
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              className="mt-1.5 w-full px-3.5 py-2.5 bg-slate-950/90 border border-slate-800 rounded-lg text-slate-100 text-sm focus:outline-none focus:border-indigo-500"
+            >
+              <option value="">Leave unassigned (distribute later)</option>
+              {employees.map((u) => (
+                <option key={u.id} value={u.id}>{u.name} ({u.role.replace('_', ' ')})</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Tip: a file column named &quot;Assigned To&quot; (employee email) overrides this per row.
+            </p>
+          </div>
+        )}
 
         {/* Alert Notifications */}
         {error && (

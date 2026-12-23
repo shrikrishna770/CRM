@@ -1,12 +1,12 @@
 import { LeadLog } from '@/types';
 import { readJsonData, writeJsonData } from '@/lib/json-db';
-import { connectToDatabase, MongoLeadLog } from '@/lib/mongodb';
+import { DB_ENABLED, connectToDatabase, MongoLeadLog } from '@/lib/mongodb';
 
 export class LeadLogService {
   private static FILENAME = 'lead_logs.json';
 
   static async getLogs(): Promise<LeadLog[]> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const mongoLogs = await MongoLeadLog.find().sort({ timestamp: -1 }).lean();
@@ -14,7 +14,9 @@ export class LeadLogService {
           id: l.id,
           leadId: l.leadId,
           type: l.type as any,
+          creatorId: l.creatorId || undefined,
           creatorRole: l.creatorRole as any,
+          outcome: l.outcome || undefined,
           creatorName: l.creatorName,
           description: l.description,
           details: l.details || '',
@@ -29,7 +31,7 @@ export class LeadLogService {
   }
 
   static async getLogsByLeadId(leadId: string): Promise<LeadLog[]> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const mongoLogs = await MongoLeadLog.find({ leadId }).sort({ timestamp: -1 }).lean();
@@ -37,7 +39,9 @@ export class LeadLogService {
           id: l.id,
           leadId: l.leadId,
           type: l.type as any,
+          creatorId: l.creatorId || undefined,
           creatorRole: l.creatorRole as any,
+          outcome: l.outcome || undefined,
           creatorName: l.creatorName,
           description: l.description,
           details: l.details || '',
@@ -55,7 +59,7 @@ export class LeadLogService {
   }
 
   static async createLog(logData: Omit<LeadLog, 'id' | 'timestamp'>): Promise<LeadLog> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const id = `log_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -85,5 +89,27 @@ export class LeadLogService {
     logs.push(newLog);
     await writeJsonData(this.FILENAME, logs);
     return newLog;
+  }
+
+  /** Logs of the given types inside [from, to] (ISO strings) – used by performance reports. */
+  static async getLogsInRange(from: string, to: string, types: string[]): Promise<LeadLog[]> {
+    await connectToDatabase();
+    const logs = await MongoLeadLog.find({
+      timestamp: { $gte: from, $lte: to },
+      type: { $in: types },
+      creatorId: { $ne: null },
+    }).lean();
+    return logs.map((l: any) => ({
+      id: l.id,
+      leadId: l.leadId,
+      type: l.type,
+      creatorId: l.creatorId,
+      creatorRole: l.creatorRole,
+      creatorName: l.creatorName,
+      description: l.description,
+      details: l.details || '',
+      outcome: l.outcome || undefined,
+      timestamp: l.timestamp,
+    }));
   }
 }

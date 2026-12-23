@@ -22,16 +22,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Load user session on mount
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem('crm_user');
-      if (stored) {
-        setUser(JSON.parse(stored));
+    // The server cookie is the source of truth; localStorage is only a cache for instant paint.
+    const load = async () => {
+      try {
+        const res = await fetch('/api/auth/me', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          setUser(data.user);
+          localStorage.setItem('crm_user', JSON.stringify(data.user));
+        } else {
+          setUser(null);
+          localStorage.removeItem('crm_user');
+        }
+      } catch (e) {
+        console.error('Failed to load user session', e);
+        try {
+          const stored = localStorage.getItem('crm_user');
+          if (stored) setUser(JSON.parse(stored));
+        } catch {}
+      } finally {
+        setLoading(false);
       }
-    } catch (e) {
-      console.error('Failed to load user session', e);
-    } finally {
-      setLoading(false);
-    }
+    };
+    load();
   }, []);
 
   // Enforce auth guards based on route changes
@@ -73,6 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
 
   const logout = () => {
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
     localStorage.removeItem('crm_user');
     router.push('/login');
