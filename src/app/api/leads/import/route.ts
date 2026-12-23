@@ -1,65 +1,98 @@
 import { NextResponse } from 'next/server';
 import { LeadService } from '@/services/leadService';
+import { UserService } from '@/services/userService';
+import { requireUser } from '@/lib/session';
+import { ASSIGNABLE_ROLES } from '@/lib/constants';
+import { Lead } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
+const MAX_ROWS = 20000;
+
 export async function POST(request: Request) {
   try {
+    const auth = await requireUser(request, ['admin', 'manager', 'sales_rep']);
+    if (auth.error) return auth.error;
+    const { user } = auth;
+
     const body = await request.json();
-    const { role } = body;
-
-    if (role === 'support' || role === 'pending') {
-      return NextResponse.json(
-        { message: 'Access Denied: Support and Pending roles have read-only access.' },
-        { status: 403 }
-      );
-    }
-
     const newLeads = body.leads;
 
     if (!Array.isArray(newLeads) || newLeads.length === 0) {
-      return NextResponse.json(
-        { message: 'Invalid or empty leads array provided' },
-        { status: 400 }
-      );
+      return NextResponse.json({ message: 'Invalid or empty leads array provided' }, { status: 400 });
+    }
+    if (newLeads.length > MAX_ROWS) {
+      return NextResponse.json({ message: `Too many rows (max ${MAX_ROWS} per import). Split the file.` }, { status: 400 });
     }
 
-    const now = new Date().toISOString();
-    const createdLeads = [];
+    // Who gets these leads: reps import for themselves; admin/manager may pick an employee
+    // (body.assigneeId) and/or use an "Assigned To" email column per row.
+    const users = await UserService.getUsers();
+    const assignable = users.filter((u) => (ASSIGNABLE_ROLES as readonly string[]).includes(u.role));
+    const byEmail = new Map(assignable.map((u) => [u.email.toLowerCase(), u]));
+    let defaultAssignee = null as (typeof assignable)[number] | null;
+    if (user.role === 'sales_rep') {
+      defaultAssignee = user;
+    } else if (body.assigneeId) {
+      defaultAssignee = assignable.find((u) => u.id === body.assigneeId) || null;
+      if (!defaultAssignee) {
+        return NextResponse.json({ message: 'Selected employee not found' }, { status: 400 });
+      }
+    }
 
-    for (const item of newLeads) {
+    const nowIso = new Date().toISOString();
+    const today = nowIso.split('T')[0];
+    const rows: Omit<Lead, 'id' | 'createdAt' | 'updatedAt'>[] = newLeads.map((item: any) => {
       const services = Array.isArray(item.services)
         ? item.services
-        : (item.services || item['Services'] || '')
+        : String(item.services || item['Services'] || '')
             .split(/[,;]/)
             .map((s: string) => s.trim())
             .filter(Boolean);
 
-      const lead = await LeadService.createLead({
+      let assignee = defaultAssignee;
+      const rowEmail = String(item.assignedTo || item['Assigned To'] || '').trim().toLowerCase();
+      if (user.role !== 'sales_rep' && rowEmail && byEmail.has(rowEmail)) assignee = byEmail.get(rowEmail)!;
+
+      return {
         companyName: item.companyName || item['Company Name'] || 'Unknown Company',
         userName: item.userName || item['User Name'] || 'Unknown User',
         email: item.email || item['Email'] || 'no-email@crm.com',
-        phoneNumber: item.phoneNumber || item['Phone Number'] || '',
+        phoneNumber: String(item.phoneNumber || item['Phone Number'] || '').trim(),
         leadStatus: item.leadStatus || item['Lead Status'] || 'New',
         services,
-        leadAssignDate: item.leadAssignDate || item['Lead Assign Date'] || now.split('T')[0],
-        lastFollowDate: item.lastFollowDate || item['Last Follow Date'] || now.split('T')[0],
+        leadAssignDate: item.leadAssignDate || item['Lead Assign Date'] || today,
+        lastFollowDate: item.lastFollowDate || item['Last Follow Date'] || today,
         followUpStatus: item.followUpStatus || item['Follow Up Status'] || 'Pending',
         remark: item.remark || item['Remark'] || item['Remarks'] || 'Imported via CRM',
-      });
+        ...(assignee
+          ? { assignedTo: assignee.id, assignedToName: assignee.name, assignedAt: nowIso, leadAssignDate: today }
+          : {}),
+      };
+    });
 
-      createdLeads.push(lead);
-    }
+    // Skip duplicates: same phone already in the CRM, or repeated inside this file.
+    const existing = await LeadService.findExistingPhones(rows.map((r) => r.phoneNumber));
+    const seen = new Set<string>();
+    const toInsert = rows.filter((r) => {
+      if (!r.phoneNumber) return true;
+      if (existing.has(r.phoneNumber) || seen.has(r.phoneNumber)) return false;
+      seen.add(r.phoneNumber);
+      return true;
+    });
+    const skipped = rows.length - toInsert.length;
+
+    const imported = toInsert.length ? await LeadService.createMany(toInsert) : 0;
 
     return NextResponse.json({
-      message: `Successfully imported ${createdLeads.length} lead(s)`,
-      importedCount: createdLeads.length,
-      leads: createdLeads,
+      message:
+        `Successfully imported ${imported} lead(s)` +
+        (skipped ? `, skipped ${skipped} duplicate phone number(s)` : '') +
+        (defaultAssignee ? ` and assigned to ${defaultAssignee.name}` : ''),
+      importedCount: imported,
+      skippedDuplicates: skipped,
     });
   } catch (error: any) {
-    return NextResponse.json(
-      { message: error?.message || 'Failed to import leads' },
-      { status: 500 }
-    );
+    return NextResponse.json({ message: error?.message || 'Failed to import leads' }, { status: 500 });
   }
 }

@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { UserService } from '@/services/userService';
 import { UserRole } from '@/types';
+import { requireUser } from '@/lib/session';
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireUser(request, ['admin']);
+    if (auth.error) return auth.error;
     const body = await request.json();
     const { email, role } = body as { email: string; role: UserRole };
 
@@ -28,13 +31,17 @@ export async function POST(request: Request) {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await requireUser(request, ['admin']);
+  if (auth.error) return auth.error;
   const users = await UserService.getUsers();
   return NextResponse.json({ users });
 }
 
 export async function DELETE(request: Request) {
   try {
+    const auth = await requireUser(request, ['admin']);
+    if (auth.error) return auth.error;
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 

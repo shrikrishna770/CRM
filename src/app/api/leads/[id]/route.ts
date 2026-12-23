@@ -1,15 +1,21 @@
 import { NextResponse } from 'next/server';
 import { LeadService } from '@/services/leadService';
 import { LeadLogService } from '@/services/leadLogService';
-import { UserRole, Lead } from '@/types';
+import { requireUser } from '@/lib/session';
+import { Lead, CallOutcome, User } from '@/types';
+import { CALL_OUTCOMES } from '@/lib/constants';
+
+const canAccess = (user: User, lead: Lead) => user.role !== 'sales_rep' || lead.assignedTo === user.id;
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireUser(request);
+  if (auth.error) return auth.error;
   const { id } = await params;
   const lead = await LeadService.getLeadById(id);
-  if (!lead) {
+  if (!lead || !canAccess(auth.user, lead)) {
     return NextResponse.json({ message: 'Lead not found' }, { status: 404 });
   }
   return NextResponse.json({ lead });
@@ -20,29 +26,28 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await requireUser(request, ['admin', 'manager', 'sales_rep']);
+    if (auth.error) return auth.error;
+    const { user } = auth;
+
     const { id } = await params;
     const body = await request.json();
-    const { role, data } = body as { role: UserRole; data: Partial<Lead> };
-
-    if (role === 'support' || role === 'pending') {
-      return NextResponse.json(
-        { message: 'Access Denied: Support and Pending roles have read-only access.' },
-        { status: 403 }
-      );
-    }
+    const data = (body.data || {}) as Partial<Lead> & { callOutcome?: CallOutcome | '' };
 
     const existingLead = await LeadService.getLeadById(id);
-    if (!existingLead) {
+    if (!existingLead || !canAccess(user, existingLead)) {
       return NextResponse.json({ message: 'Lead not found' }, { status: 404 });
     }
 
+    const isAdmin = user.role === 'admin';
     let allowedUpdates: Partial<Lead> = {};
 
-    if (role === 'admin') {
-      // Admin can update all fields
-      allowedUpdates = { ...data };
+    if (isAdmin) {
+      // Admin can update contact fields, but assignment goes through /api/leads/assign
+      const { assignedTo, assignedToName, assignedAt, ...rest } = data as any;
+      allowedUpdates = { ...rest };
     } else {
-      // Regular users can ONLY update leadStatus, followUpStatus, and remark
+      // Everyone else can ONLY update the call workflow fields
       allowedUpdates = {
         leadStatus: data.leadStatus ?? existingLead.leadStatus,
         followUpStatus: data.followUpStatus ?? existingLead.followUpStatus,
@@ -50,18 +55,39 @@ export async function PUT(
       };
     }
 
+    const outcome = data.callOutcome || '';
+    if (outcome) {
+      if (!CALL_OUTCOMES.some((o) => o.id === outcome)) {
+        return NextResponse.json({ message: 'Invalid call outcome' }, { status: 400 });
+      }
+      allowedUpdates.callOutcome = outcome;
+      allowedUpdates.lastFollowDate = new Date().toISOString().split('T')[0];
+    }
+
     const updatedLead = await LeadService.updateLead(id, allowedUpdates);
 
     if (updatedLead) {
-      const creatorName = role === 'admin' ? 'Admin User' : 'John Doe';
+      const actor = { creatorId: user.id, creatorRole: user.role, creatorName: user.name };
+
+      // 0. Call log (powers "calls made / connected" in reports)
+      if (outcome) {
+        const label = CALL_OUTCOMES.find((o) => o.id === outcome)?.label || outcome;
+        await LeadLogService.createLog({
+          leadId: id,
+          type: 'call',
+          ...actor,
+          outcome,
+          description: `Call logged: ${label}`,
+          details: allowedUpdates.remark || undefined,
+        });
+      }
 
       // 1. Status Change Log
       if (allowedUpdates.leadStatus && allowedUpdates.leadStatus !== existingLead.leadStatus) {
         await LeadLogService.createLog({
           leadId: id,
           type: 'status_change',
-          creatorRole: role,
-          creatorName,
+          ...actor,
           description: `Lead status updated to ${allowedUpdates.leadStatus}`,
           details: `${existingLead.leadStatus} → ${allowedUpdates.leadStatus}`,
         });
@@ -72,8 +98,7 @@ export async function PUT(
         await LeadLogService.createLog({
           leadId: id,
           type: 'followup_change',
-          creatorRole: role,
-          creatorName,
+          ...actor,
           description: `Follow-up status updated to ${allowedUpdates.followUpStatus}`,
           details: `${existingLead.followUpStatus} → ${allowedUpdates.followUpStatus}`,
         });
@@ -84,59 +109,41 @@ export async function PUT(
         await LeadLogService.createLog({
           leadId: id,
           type: 'remark_change',
-          creatorRole: role,
-          creatorName,
+          ...actor,
           description: allowedUpdates.remark ? 'Activity notes / remarks updated' : 'Cleared activity notes',
           details: allowedUpdates.remark || undefined,
         });
       }
 
       // 4. Admin field updates
-      if (role === 'admin') {
+      if (isAdmin) {
         const fieldsToCheck: (keyof Lead)[] = [
-          'companyName',
-          'userName',
-          'email',
-          'phoneNumber',
-          'services',
-          'leadAssignDate',
-          'lastFollowDate',
+          'companyName', 'userName', 'email', 'phoneNumber', 'services', 'leadAssignDate', 'lastFollowDate',
         ];
-        const changedFields: string[] = [];
-        for (const field of fieldsToCheck) {
-          if (allowedUpdates[field] !== undefined) {
-            const oldVal = JSON.stringify(existingLead[field]);
-            const newVal = JSON.stringify(allowedUpdates[field]);
-            if (oldVal !== newVal) {
-              changedFields.push(field);
-            }
-          }
-        }
+        const changedFields = fieldsToCheck.filter(
+          (f) =>
+            allowedUpdates[f] !== undefined &&
+            JSON.stringify(existingLead[f]) !== JSON.stringify(allowedUpdates[f])
+        );
         if (changedFields.length > 0) {
-          const readableFields = changedFields.map((f) => {
-            return f.replace(/([A-Z])/g, ' $1').toLowerCase();
-          });
           await LeadLogService.createLog({
             leadId: id,
             type: 'field_update',
-            creatorRole: role,
-            creatorName,
+            ...actor,
             description: `Updated lead contact information`,
-            details: `Changed fields: ${readableFields.join(', ')}`,
+            details: `Changed fields: ${changedFields
+              .map((f) => f.replace(/([A-Z])/g, ' $1').toLowerCase())
+              .join(', ')}`,
           });
         }
       }
     }
 
     return NextResponse.json({
-      message: role === 'admin' ? 'Lead updated successfully by Admin' : 'Lead status & remarks updated successfully',
+      message: isAdmin ? 'Lead updated successfully by Admin' : 'Lead status & remarks updated successfully',
       lead: updatedLead,
     });
   } catch (error: any) {
-    return NextResponse.json(
-      { message: error?.message || 'Failed to update lead' },
-      { status: 500 }
-    );
+    return NextResponse.json({ message: error?.message || 'Failed to update lead' }, { status: 500 });
   }
 }
-

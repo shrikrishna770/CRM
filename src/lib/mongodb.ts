@@ -1,6 +1,15 @@
 import mongoose from 'mongoose';
+import { createSqliteModel } from './sqlite';
 
 const MONGODB_URI = process.env.MONGODB_URI || '';
+
+// Database driver: SQLite for local development, MongoDB in production.
+// Override with DB_DRIVER=sqlite|mongo (e.g. DB_DRIVER=mongo to test Atlas locally).
+export const USE_SQLITE =
+  (process.env.DB_DRIVER || (process.env.NODE_ENV === 'production' ? 'mongo' : 'sqlite')) === 'sqlite';
+
+// True when some database (SQLite or MongoDB) is available to the services.
+export const DB_ENABLED = USE_SQLITE || !!MONGODB_URI;
 
 interface MongooseCache {
   conn: typeof mongoose | null;
@@ -19,6 +28,10 @@ if (!cached) {
 }
 
 export async function connectToDatabase() {
+  if (USE_SQLITE) {
+    return null; // SQLite opens lazily; nothing to connect
+  }
+
   if (!MONGODB_URI) {
     return null;
   }
@@ -63,7 +76,10 @@ const UserSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-export const MongoUser = mongoose.models.User || mongoose.model('User', UserSchema);
+const MongooseUser = mongoose.models.User || mongoose.model('User', UserSchema);
+export const MongoUser = (USE_SQLITE
+  ? createSqliteModel('users')
+  : MongooseUser) as unknown as typeof MongooseUser;
 
 // 2. Lead Schema
 const LeadSchema = new mongoose.Schema(
@@ -79,11 +95,22 @@ const LeadSchema = new mongoose.Schema(
     lastFollowDate: { type: String },
     followUpStatus: { type: String, required: true },
     remark: { type: String },
+    assignedTo: { type: String },
+    assignedToName: { type: String },
+    assignedAt: { type: String },
+    callOutcome: { type: String },
   },
   { timestamps: true }
 );
+LeadSchema.index({ assignedTo: 1, leadStatus: 1 });
+LeadSchema.index({ assignedTo: 1, assignedAt: 1 });
+LeadSchema.index({ createdAt: -1 });
+LeadSchema.index({ phoneNumber: 1 });
 
-export const MongoLead = mongoose.models.Lead || mongoose.model('Lead', LeadSchema);
+const MongooseLead = mongoose.models.Lead || mongoose.model('Lead', LeadSchema);
+export const MongoLead = (USE_SQLITE
+  ? createSqliteModel('leads')
+  : MongooseLead) as unknown as typeof MongooseLead;
 
 // 3. Deal Schema
 const DealSchema = new mongoose.Schema(
@@ -105,21 +132,33 @@ const DealSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-export const MongoDeal = mongoose.models.Deal || mongoose.model('Deal', DealSchema);
+DealSchema.index({ ownerId: 1, createdAt: -1 });
+
+const MongooseDeal = mongoose.models.Deal || mongoose.model('Deal', DealSchema);
+export const MongoDeal = (USE_SQLITE
+  ? createSqliteModel('deals')
+  : MongooseDeal) as unknown as typeof MongooseDeal;
 
 // 4. LeadLog Schema
 const LeadLogSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
   leadId: { type: String, required: true },
   type: { type: String, required: true },
+  creatorId: { type: String },
   creatorRole: { type: String, required: true },
   creatorName: { type: String, required: true },
   description: { type: String, required: true },
   details: { type: String },
+  outcome: { type: String },
   timestamp: { type: String, required: true },
 });
+LeadLogSchema.index({ leadId: 1, timestamp: -1 });
+LeadLogSchema.index({ creatorId: 1, timestamp: -1 });
 
-export const MongoLeadLog = mongoose.models.LeadLog || mongoose.model('LeadLog', LeadLogSchema);
+const MongooseLeadLog = mongoose.models.LeadLog || mongoose.model('LeadLog', LeadLogSchema);
+export const MongoLeadLog = (USE_SQLITE
+  ? createSqliteModel('lead_logs')
+  : MongooseLeadLog) as unknown as typeof MongooseLeadLog;
 
 // 5. Settings Schema
 const SettingsSchema = new mongoose.Schema({
@@ -131,4 +170,7 @@ const SettingsSchema = new mongoose.Schema({
   metaPageId: { type: String },
 });
 
-export const MongoSettings = mongoose.models.Settings || mongoose.model('Settings', SettingsSchema);
+const MongooseSettings = mongoose.models.Settings || mongoose.model('Settings', SettingsSchema);
+export const MongoSettings = (USE_SQLITE
+  ? createSqliteModel('settings')
+  : MongooseSettings) as unknown as typeof MongooseSettings;

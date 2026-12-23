@@ -1,5 +1,5 @@
 import { readJsonData, writeJsonData } from '@/lib/json-db';
-import { connectToDatabase, MongoSettings } from '@/lib/mongodb';
+import { DB_ENABLED, connectToDatabase, MongoSettings } from '@/lib/mongodb';
 
 export interface CrmSettings {
   companyName: string;
@@ -23,7 +23,7 @@ export class SettingsService {
       metaPageId: '123456789012345',
     };
 
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const settings = await MongoSettings.findOne().lean();
@@ -60,7 +60,7 @@ export class SettingsService {
   }
 
   static async updateSettings(data: Partial<CrmSettings>): Promise<CrmSettings> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         let settings = await MongoSettings.findOne();

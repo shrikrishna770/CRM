@@ -1,6 +1,6 @@
 import { User, UserRole } from '@/types';
 import { readJsonData, writeJsonData } from '@/lib/json-db';
-import { connectToDatabase, MongoUser } from '@/lib/mongodb';
+import { DB_ENABLED, connectToDatabase, MongoUser } from '@/lib/mongodb';
 
 export class UserService {
   private static FILENAME = 'users.json';
@@ -8,7 +8,7 @@ export class UserService {
   static async getUsers(): Promise<User[]> {
     const superEmail = 'shrikrishna24@navgurukul.org';
 
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         let mongoUsers = await MongoUser.find().sort({ createdAt: -1 }).lean();
@@ -65,7 +65,7 @@ export class UserService {
 
 
   static async assignRole(email: string, role: UserRole): Promise<User> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         let user: any = await MongoUser.findOne({ email: { $regex: new RegExp(`^${email}$`, 'i') } }).lean();
@@ -140,7 +140,7 @@ export class UserService {
   }
 
   static async createUser(userData: Omit<User, 'id' | 'createdAt' | 'updatedAt'>): Promise<User> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const id = `usr_${Date.now()}`;
@@ -173,7 +173,7 @@ export class UserService {
   }
 
   static async updateUserProfile(email: string, name: string, avatarUrl: string): Promise<User | null> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const updated = await MongoUser.findOneAndUpdate(
@@ -212,7 +212,7 @@ export class UserService {
   }
 
   static async deleteUser(id: string): Promise<boolean> {
-    if (process.env.MONGODB_URI) {
+    if (DB_ENABLED) {
       try {
         await connectToDatabase();
         const res = await MongoUser.deleteOne({ id });
