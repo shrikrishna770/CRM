@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
+import { allow, clientIp } from '@/lib/rate-limit';
 import { UserService } from '@/services/userService';
+import { verifyGoogleCredential, GoogleAuthError } from '@/lib/google';
 
 export async function POST(request: Request) {
+  if (!allow(`register:${clientIp(request)}`, 5, 10 * 60 * 1000)) {
+    return NextResponse.json({ message: 'Too many attempts. Please wait a few minutes and try again.' }, { status: 429 });
+  }
   try {
     const { credential } = await request.json();
 
@@ -22,22 +27,10 @@ export async function POST(request: Request) {
       name = mockEmail.split('@')[0].replace(/[\._\-]/g, ' ');
       picture = '';
     } else {
-      // Call Google's tokeninfo API to securely verify the signature & expiry of the ID Token
-      const verifyRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${credential}`
-      );
-
-      if (!verifyRes.ok) {
-        return NextResponse.json(
-          { message: 'Invalid or expired Google Authentication token.' },
-          { status: 401 }
-        );
-      }
-
-      const payload = await verifyRes.json();
-      email = payload.email;
-      name = payload.name;
-      picture = payload.picture;
+      const g = await verifyGoogleCredential(credential);
+      email = g.email;
+      name = g.name;
+      picture = g.picture;
     }
 
     if (!email) {
@@ -91,6 +84,9 @@ export async function POST(request: Request) {
       },
     });
   } catch (error: any) {
+    if (error instanceof GoogleAuthError) {
+      return NextResponse.json({ message: error.message }, { status: error.status });
+    }
     console.error('Google Register API Error:', error);
     return NextResponse.json(
       { message: error?.message || 'Internal server error during Google registration.' },

@@ -28,6 +28,8 @@ export class DealService {
           updatedAt: d.updatedAt ? new Date(d.updatedAt).toISOString() : new Date().toISOString(),
         }));
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in getDeals. Falling back to JSON database:', err);
       }
     }
@@ -52,6 +54,8 @@ export class DealService {
           updatedAt: saved.updatedAt ? new Date(saved.updatedAt).toISOString() : new Date().toISOString(),
         };
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in createDeal. Falling back to JSON database:', err);
       }
     }
@@ -97,6 +101,8 @@ export class DealService {
           };
         }
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in updateDeal. Falling back to JSON database:', err);
       }
     }
@@ -122,6 +128,8 @@ export class DealService {
         const res = await MongoDeal.deleteOne({ id });
         return res.deletedCount > 0;
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in deleteDeal. Falling back to JSON database:', err);
       }
     }

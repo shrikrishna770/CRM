@@ -310,14 +310,14 @@ export default function SettingsPage() {
                 <span className="w-5 h-5 rounded-full bg-slate-800 flex items-center justify-center font-bold text-indigo-400 shrink-0">1</span>
                 <div>
                   <p className="font-semibold text-slate-200">Create a Meta App</p>
-                  <p className="text-slate-400 mt-0.5">Go to Meta Developers Console, click "Create App" and select "Other" or "Business". Add the "Webhooks" product.</p>
+                  <p className="text-slate-400 mt-0.5">Go to Meta Developers Console, click &quot;Create App&quot; and select &quot;Other&quot; or &quot;Business&quot;. Add the &quot;Webhooks&quot; product.</p>
                 </div>
               </div>
               <div className="flex gap-3">
                 <span className="w-5 h-5 rounded-full bg-slate-800 flex items-center justify-center font-bold text-indigo-400 shrink-0">2</span>
                 <div>
                   <p className="font-semibold text-slate-200">Configure Webhook Subscriptions</p>
-                  <p className="text-slate-400 mt-0.5">Under Webhooks, select "Page" from the dropdown. Click "Subscribe to this object" and paste the Callback URL and Verify Token from the left.</p>
+                  <p className="text-slate-400 mt-0.5">Under Webhooks, select &quot;Page&quot; from the dropdown. Click &quot;Subscribe to this object&quot; and paste the Callback URL and Verify Token from the left.</p>
                 </div>
               </div>
               <div className="flex gap-3">

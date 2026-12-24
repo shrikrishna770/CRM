@@ -7,6 +7,11 @@ export async function GET(request: Request) {
     const auth = await requireUser(request);
     if (auth.error) return auth.error;
     const settings = await SettingsService.getSettings();
+    // Meta credentials are admin-only; everyone else gets the harmless company fields.
+    if (auth.user.role !== 'admin') {
+      const { metaAccessToken, metaVerifyToken, metaPageId, ...safeSettings } = settings;
+      return NextResponse.json({ settings: safeSettings });
+    }
     return NextResponse.json({ settings });
   } catch (error: any) {
     return NextResponse.json(

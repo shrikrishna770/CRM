@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { LeadService } from '@/services/leadService';
+import { LeadLogService } from '@/services/leadLogService';
 import { UserService } from '@/services/userService';
 import { requireUser } from '@/lib/session';
 import { ASSIGNABLE_ROLES } from '@/lib/constants';
@@ -7,7 +8,7 @@ import { Lead } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
-const MAX_ROWS = 20000;
+const MAX_ROWS = 2000; // per request; the UI uploads in chunks of 500
 
 export async function POST(request: Request) {
   try {
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Invalid or empty leads array provided' }, { status: 400 });
     }
     if (newLeads.length > MAX_ROWS) {
-      return NextResponse.json({ message: `Too many rows (max ${MAX_ROWS} per import). Split the file.` }, { status: 400 });
+      return NextResponse.json({ message: `Too many rows in one request (max ${MAX_ROWS}). Upload in smaller batches.` }, { status: 400 });
     }
 
     // Who gets these leads: reps import for themselves; admin/manager may pick an employee
@@ -82,7 +83,24 @@ export async function POST(request: Request) {
     });
     const skipped = rows.length - toInsert.length;
 
-    const imported = toInsert.length ? await LeadService.createMany(toInsert) : 0;
+    const newIds = toInsert.length ? await LeadService.createMany(toInsert) : [];
+    const imported = newIds.length;
+
+    // One audit entry per imported lead (who imported it, and who it went to)
+    if (newIds.length) {
+      await LeadLogService.createMany(
+        newIds.map((leadId, i) => ({
+          leadId,
+          type: 'creation' as const,
+          creatorId: user.id,
+          creatorRole: user.role,
+          creatorName: user.name,
+          description: toInsert[i].assignedToName
+            ? `Imported by ${user.name} and assigned to ${toInsert[i].assignedToName}`
+            : `Imported by ${user.name}`,
+        }))
+      );
+    }
 
     return NextResponse.json({
       message:

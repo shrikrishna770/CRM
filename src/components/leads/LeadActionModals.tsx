@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Button, Input } from '@/components/ui';
 import { Lead, LeadStatus, FollowUpStatus } from '@/types';
+import { Dialog } from '@/components/ui/Dialog';
 import { Assignee } from '@/lib/useAssignableUsers';
 import { CALL_OUTCOMES } from '@/lib/constants';
 import { X, Phone, UserCheck, Wand2 } from 'lucide-react';
@@ -12,8 +13,7 @@ const selectCls =
 
 function Shell({ title, icon, onClose, children }: { title: string; icon: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl max-h-[90vh] overflow-y-auto">
+    <Dialog label={title} onClose={onClose} panelClassName="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl max-h-[90vh] overflow-y-auto outline-none">
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
@@ -21,13 +21,12 @@ function Shell({ title, icon, onClose, children }: { title: string; icon: React.
             </div>
             <h2 className="text-base font-bold text-slate-100">{title}</h2>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800">
+          <button type="button" aria-label="Close" onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800">
             <X className="w-5 h-5" />
           </button>
         </div>
         <div className="mt-5 space-y-4">{children}</div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

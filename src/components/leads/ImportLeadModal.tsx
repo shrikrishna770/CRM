@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
+import { Dialog } from '@/components/ui/Dialog';
 import { Button, Card, Input } from '@/components/ui';
 import { LeadStatus, FollowUpStatus } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -148,22 +149,37 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
       setLoading(true);
       setError(null);
 
-      const res = await fetch('/api/leads/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leads: parsedRows, assigneeId: assigneeId || undefined }),
-      });
-
-      const resData = await res.json();
-      if (res.ok) {
-        setSuccessMsg(`🎉 ${resData.message}`);
-        setTimeout(() => {
-          onClose();
-          onSuccess();
-        }, 1200);
-      } else {
-        setError(resData.message || 'Failed to import leads.');
+      // Send in chunks: one giant request would exceed the hosting body-size limit (~4.5 MB on Vercel)
+      const CHUNK = 500;
+      let imported = 0;
+      let skipped = 0;
+      for (let i = 0; i < parsedRows.length; i += CHUNK) {
+        setSuccessMsg(`Importing… ${Math.min(i + CHUNK, parsedRows.length)} of ${parsedRows.length}`);
+        const res = await fetch('/api/leads/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ leads: parsedRows.slice(i, i + CHUNK), assigneeId: assigneeId || undefined }),
+        });
+        const resData = await res.json();
+        if (!res.ok) {
+          setSuccessMsg(null);
+          setError(
+            `${resData.message || 'Failed to import leads.'}` +
+              (imported ? ` (${imported} lead(s) from earlier batches were already imported.)` : '')
+          );
+          if (imported) onSuccess();
+          return;
+        }
+        imported += resData.importedCount || 0;
+        skipped += resData.skippedDuplicates || 0;
       }
+      setSuccessMsg(
+        `🎉 Imported ${imported} lead(s)` + (skipped ? `, skipped ${skipped} duplicate phone number(s)` : '')
+      );
+      setTimeout(() => {
+        onClose();
+        onSuccess();
+      }, 1400);
     } catch (err: any) {
       setError('An unexpected error occurred during import.');
     } finally {
@@ -223,8 +239,7 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-2xl w-full shadow-2xl relative max-h-[90vh] overflow-y-auto custom-scrollbar">
+    <Dialog label="Import leads" onClose={onClose} panelClassName="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-2xl w-full shadow-2xl relative max-h-[90vh] overflow-y-auto custom-scrollbar outline-none">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div className="flex items-center gap-3">
@@ -238,6 +253,8 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
           </div>
 
           <button
+            type="button"
+            aria-label="Close"
             onClick={onClose}
             className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
           >
@@ -498,7 +515,6 @@ export function ImportLeadModal({ isOpen, onClose, onSuccess }: ImportLeadModalP
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

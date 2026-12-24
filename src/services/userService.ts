@@ -1,12 +1,53 @@
 import { User, UserRole } from '@/types';
+import { SUPER_ADMIN_EMAIL } from '@/lib/config';
 import { readJsonData, writeJsonData } from '@/lib/json-db';
 import { DB_ENABLED, connectToDatabase, MongoUser } from '@/lib/mongodb';
 
 export class UserService {
   private static FILENAME = 'users.json';
 
+  /** Single-user lookup (used on every authenticated request, so it must not load all users). */
+  static async getUserById(id: string): Promise<User | null> {
+    return (await this.getUserWithVersion(id)).user;
+  }
+
+  /** Same lookup, plus the session version used to revoke tokens on logout. */
+  static async getUserWithVersion(id: string): Promise<{ user: User | null; tokenVersion: number }> {
+    if (DB_ENABLED) {
+      try {
+        await connectToDatabase();
+        const u: any = await MongoUser.findOne({ id }).lean();
+        if (!u) return { user: null, tokenVersion: 0 };
+        return {
+          tokenVersion: Number(u.tokenVersion) || 0,
+          user: {
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            role: u.role as UserRole,
+            avatarUrl: u.avatarUrl || '',
+            createdAt: u.createdAt ? new Date(u.createdAt).toISOString() : new Date().toISOString(),
+            updatedAt: u.updatedAt ? new Date(u.updatedAt).toISOString() : new Date().toISOString(),
+          },
+        };
+      } catch (err) {
+        if (process.env.NODE_ENV === 'production') throw err;
+        console.warn('MongoDB failed in getUserById. Falling back to JSON database:', err);
+      }
+    }
+    const users = await this.getUsers();
+    return { user: users.find((u) => u.id === id) || null, tokenVersion: 0 };
+  }
+
+  /** Invalidates every session token issued so far for this user (used by logout). */
+  static async bumpTokenVersion(id: string): Promise<void> {
+    if (!DB_ENABLED) return;
+    await connectToDatabase();
+    await MongoUser.findOneAndUpdate({ id }, { $inc: { tokenVersion: 1 } });
+  }
+
   static async getUsers(): Promise<User[]> {
-    const superEmail = 'shrikrishna24@navgurukul.org';
+    const superEmail = SUPER_ADMIN_EMAIL;
 
     if (DB_ENABLED) {
       try {
@@ -38,11 +79,13 @@ export class UserService {
           updatedAt: u.updatedAt ? new Date(u.updatedAt).toISOString() : new Date().toISOString(),
         }));
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in getUsers. Falling back to JSON database:', err);
       }
     }
 
-    let users = await readJsonData<User[]>(this.FILENAME);
+    const users = await readJsonData<User[]>(this.FILENAME);
     const hasSuperAdmin = users.some(
       (u) => u.email.toLowerCase() === superEmail.toLowerCase()
     );
@@ -68,7 +111,7 @@ export class UserService {
     if (DB_ENABLED) {
       try {
         await connectToDatabase();
-        let user: any = await MongoUser.findOne({ email: { $regex: new RegExp(`^${email}$`, 'i') } }).lean();
+        const user: any = await MongoUser.findOne({ email: { $regex: new RegExp(`^${email}$`, 'i') } }).lean();
         
         if (user) {
           const updated = await MongoUser.findOneAndUpdate(
@@ -105,6 +148,8 @@ export class UserService {
           };
         }
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in assignRole. Falling back to JSON database:', err);
       }
     }
@@ -156,6 +201,8 @@ export class UserService {
           updatedAt: saved.updatedAt ? new Date(saved.updatedAt).toISOString() : new Date().toISOString(),
         };
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in createUser. Falling back to JSON database:', err);
       }
     }
@@ -193,6 +240,8 @@ export class UserService {
           };
         }
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in updateUserProfile. Falling back to JSON database:', err);
       }
     }
@@ -218,6 +267,8 @@ export class UserService {
         const res = await MongoUser.deleteOne({ id });
         return res.deletedCount > 0;
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in deleteUser. Falling back to JSON database:', err);
       }
     }

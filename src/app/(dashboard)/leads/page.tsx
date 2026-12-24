@@ -195,7 +195,7 @@ export default function LeadsPage() {
                   <tr>
                     {canManage && (
                       <th className="px-4 py-3.5 w-10">
-                        <input type="checkbox" checked={allOnPageSelected} onChange={toggleAll} />
+                        <input type="checkbox" aria-label="Select all leads on this page" checked={allOnPageSelected} onChange={toggleAll} />
                       </th>
                     )}
                     <th className="px-5 py-3.5 font-medium">Company Name</th>
@@ -218,7 +218,7 @@ export default function LeadsPage() {
                     <tr key={lead.id} className="hover:bg-slate-800/30 transition-colors">
                       {canManage && (
                         <td className="px-4 py-4">
-                          <input type="checkbox" checked={selected.includes(lead.id)} onChange={() => toggleOne(lead.id)} />
+                          <input type="checkbox" aria-label={`Select ${lead.companyName}`} checked={selected.includes(lead.id)} onChange={() => toggleOne(lead.id)} />
                         </td>
                       )}
                       <td className="px-5 py-4 font-semibold text-slate-200">

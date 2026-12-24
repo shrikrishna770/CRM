@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { SettingsService } from '@/services/settingsService';
 import { LeadService } from '@/services/leadService';
 import { LeadLogService } from '@/services/leadLogService';
+import { requireUser } from '@/lib/session';
+import crypto from 'crypto';
 
 // GET verification for Meta Webhook
 export async function GET(request: Request) {
@@ -14,7 +16,8 @@ export async function GET(request: Request) {
     if (mode && token) {
       if (mode === 'subscribe') {
         const settings = await SettingsService.getSettings();
-        if (token === settings.metaVerifyToken) {
+        // An empty verify token must never verify (it would let anyone subscribe)
+        if (settings.metaVerifyToken && token === settings.metaVerifyToken) {
           console.log('WEBHOOK_VERIFIED');
           // Respond with the challenge token as a plain text string
           return new Response(challenge, {
@@ -33,10 +36,18 @@ export async function GET(request: Request) {
 // POST endpoint for Meta Webhook events
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const rawBody = await request.text();
+    let body: any;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ message: 'Invalid JSON' }, { status: 400 });
+    }
 
-    // Handle simulation from our custom UI
+    // Handle simulation from our custom UI - only for a signed-in admin/manager (never anonymous)
     if (body.is_simulator && body.mock_lead_data) {
+      const auth = await requireUser(request, ['admin', 'manager']);
+      if (auth.error) return auth.error;
       const mockData = body.mock_lead_data;
       const createdLead = await LeadService.createLead({
         companyName: mockData.company || 'Simulated Meta Company',
@@ -65,6 +76,24 @@ export async function POST(request: Request) {
         message: 'Simulated lead created successfully via webhook',
         lead: createdLead,
       });
+    }
+
+    // Real Meta delivery: must carry a valid X-Hub-Signature-256 (HMAC of the raw body with the app secret)
+    const appSecret = process.env.META_APP_SECRET;
+    if (!appSecret) {
+      if (process.env.NODE_ENV === 'production') {
+        console.error('[Meta Webhook] META_APP_SECRET is not set - rejecting webhook deliveries');
+        return NextResponse.json({ message: 'Webhook not configured' }, { status: 503 });
+      }
+      console.warn('[Meta Webhook] META_APP_SECRET not set - skipping signature check (dev only)');
+    } else {
+      const header = request.headers.get('x-hub-signature-256') || '';
+      const expected = 'sha256=' + crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex');
+      const a = Buffer.from(header);
+      const b = Buffer.from(expected);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return NextResponse.json({ message: 'Invalid signature' }, { status: 401 });
+      }
     }
 
     // Process actual Meta Lead Ads payload

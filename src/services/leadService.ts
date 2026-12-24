@@ -73,7 +73,8 @@ export class LeadService {
   }
 
   /** Bulk insert (one round trip) for CSV/Excel imports. */
-  static async createMany(items: Omit<Lead, 'id' | 'createdAt' | 'updatedAt'>[]): Promise<number> {
+  /** Inserts leads in bulk and returns the new lead ids. */
+  static async createMany(items: Omit<Lead, 'id' | 'createdAt' | 'updatedAt'>[]): Promise<string[]> {
     await connectToDatabase();
     const base = Date.now();
     const docs = items.map((l, i) => ({ ...l, id: `ld_${base}_${i}_${Math.floor(Math.random() * 1e6)}` }));
@@ -81,7 +82,7 @@ export class LeadService {
     for (let i = 0; i < docs.length; i += CHUNK) {
       await MongoLead.insertMany(docs.slice(i, i + CHUNK));
     }
-    return docs.length;
+    return docs.map((d) => d.id);
   }
 
   /** Which of these phone numbers already exist (used to skip duplicates on import). */
@@ -113,7 +114,11 @@ export class LeadService {
   }
 
   /** Assign (or unassign when assignee is null) many leads at once. */
-  static async assignMany(ids: string[], assignee: { id: string; name: string } | null): Promise<number> {
+  static async assignMany(
+    ids: string[],
+    assignee: { id: string; name: string } | null,
+    opts: { onlyUnassigned?: boolean } = {}
+  ): Promise<number> {
     await connectToDatabase();
     const now = new Date();
     const set = assignee
@@ -126,7 +131,10 @@ export class LeadService {
       : { assignedTo: '', assignedToName: '', assignedAt: '' };
     let modified = 0;
     for (let i = 0; i < ids.length; i += 1000) {
-      const res = await MongoLead.updateMany({ id: { $in: ids.slice(i, i + 1000) } }, { $set: set });
+      // onlyUnassigned = atomic "claim": a lead another request already handed out is skipped, never reassigned
+      const filter: Record<string, any> = { id: { $in: ids.slice(i, i + 1000) } };
+      if (opts.onlyUnassigned) filter.assignedTo = { $in: [null, ''] };
+      const res = await MongoLead.updateMany(filter, { $set: set });
       modified += res.modifiedCount ?? 0;
     }
     return modified;
@@ -146,6 +154,11 @@ export class LeadService {
   static async countAssignedSince(assigneeId: string, sinceIso: string): Promise<number> {
     await connectToDatabase();
     return MongoLead.countDocuments({ assignedTo: assigneeId, assignedAt: { $gte: sinceIso } });
+  }
+
+  static async countAll(): Promise<number> {
+    await connectToDatabase();
+    return MongoLead.countDocuments({});
   }
 
   static async countAssigned(assigneeId: string, filter: Record<string, any> = {}): Promise<number> {

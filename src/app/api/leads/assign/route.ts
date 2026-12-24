@@ -32,19 +32,17 @@ export async function POST(request: Request) {
 
     const count = await LeadService.assignMany(leadIds, assignee);
 
-    // Per-lead audit trail (capped so a huge bulk assign stays fast)
-    if (leadIds.length <= 500) {
-      for (const leadId of leadIds) {
-        await LeadLogService.createLog({
-          leadId,
-          type: 'assignment',
-          creatorId: user.id,
-          creatorRole: user.role,
-          creatorName: user.name,
-          description: assignee ? `Assigned to ${assignee.name}` : 'Unassigned',
-        });
-      }
-    }
+    // Per-lead audit trail (bulk insert, so it stays fast for large selections)
+    await LeadLogService.createMany(
+      leadIds.map((leadId: string) => ({
+        leadId,
+        type: 'assignment' as const,
+        creatorId: user.id,
+        creatorRole: user.role,
+        creatorName: user.name,
+        description: assignee ? `Assigned to ${assignee.name}` : 'Unassigned',
+      }))
+    );
 
     return NextResponse.json({
       message: assignee ? `${count} lead(s) assigned to ${assignee.name}` : `${count} lead(s) unassigned`,

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import { UserService } from '@/services/userService';
 import { User, UserRole } from '@/types';
 
@@ -21,14 +22,14 @@ function secret(): string {
 
 const hmac = (payload: string) => crypto.createHmac('sha256', secret()).update(payload).digest('hex');
 
-export function createSessionToken(userId: string): string {
+export function createSessionToken(userId: string, version = 0): string {
   const exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
-  const payload = `${userId}.${exp}`;
+  const payload = `${userId}.${exp}.${version}`;
   return `${payload}.${hmac(payload)}`;
 }
 
-export function setSessionCookie(res: NextResponse, userId: string) {
-  res.cookies.set(SESSION_COOKIE, createSessionToken(userId), {
+export function setSessionCookie(res: NextResponse, userId: string, version = 0) {
+  res.cookies.set(SESSION_COOKIE, createSessionToken(userId, version), {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
@@ -50,7 +51,7 @@ function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
-function verifyToken(token: string | null): string | null {
+function verifyToken(token: string | null): { userId: string; version: number } | null {
   if (!token) return null;
   const idx = token.lastIndexOf('.');
   if (idx < 0) return null;
@@ -60,18 +61,35 @@ function verifyToken(token: string | null): string | null {
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  const [userId, exp] = payload.split('.');
+  const [userId, exp, version] = payload.split('.');
   if (!userId || Number(exp) < Math.floor(Date.now() / 1000)) return null;
-  return userId;
+  return { userId, version: Number(version) || 0 };
 }
 
-export async function getSessionUser(request: Request): Promise<User | null> {
-  const userId = verifyToken(readCookie(request, SESSION_COOKIE));
-  if (!userId) return null;
-  const users = await UserService.getUsers();
-  const user = users.find((u) => u.id === userId);
+async function userFromToken(token: string | null): Promise<User | null> {
+  const parsed = verifyToken(token);
+  if (!parsed) return null;
+  const { user, tokenVersion } = await UserService.getUserWithVersion(parsed.userId);
   if (!user || user.role === 'pending') return null;
+  if (parsed.version !== tokenVersion) return null; // revoked by logout
   return user;
+}
+
+/** Revokes all of this user's existing sessions (called on logout). Safe to call without a session. */
+export async function revokeSession(request: Request): Promise<void> {
+  const parsed = verifyToken(readCookie(request, SESSION_COOKIE));
+  if (parsed) await UserService.bumpTokenVersion(parsed.userId);
+}
+
+/** For API route handlers. */
+export async function getSessionUser(request: Request): Promise<User | null> {
+  return userFromToken(readCookie(request, SESSION_COOKIE));
+}
+
+/** For server components / pages (reads the cookie from the current request). */
+export async function getCurrentUser(): Promise<User | null> {
+  const store = await cookies();
+  return userFromToken(store.get(SESSION_COOKIE)?.value ?? null);
 }
 
 type Auth = { user: User; error?: undefined } | { user?: undefined; error: NextResponse };

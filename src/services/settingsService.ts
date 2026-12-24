@@ -18,9 +18,9 @@ export class SettingsService {
       companyName: 'Acme Enterprise Workspace',
       supportEmail: 'support@acme.com',
       defaultCurrency: 'USD',
-      metaAccessToken: 'mock_meta_access_token_abc123',
-      metaVerifyToken: 'meta_verify_token_xyz789',
-      metaPageId: '123456789012345',
+      metaAccessToken: '',
+      metaVerifyToken: '',
+      metaPageId: '',
     };
 
     if (DB_ENABLED) {
@@ -42,6 +42,8 @@ export class SettingsService {
           metaPageId: settings.metaPageId || '',
         };
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in getSettings. Falling back to JSON database:', err);
       }
     }
@@ -85,6 +87,8 @@ export class SettingsService {
           metaPageId: settings.metaPageId || '',
         };
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in updateSettings. Falling back to JSON database:', err);
       }
     }

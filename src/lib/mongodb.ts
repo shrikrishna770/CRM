@@ -43,6 +43,7 @@ export async function connectToDatabase() {
   if (!cached?.promise) {
     const opts = {
       bufferCommands: false,
+      serverSelectionTimeoutMS: 8000,
     };
 
     cached!.promise = mongoose.connect(MONGODB_URI, opts).then((m) => {
@@ -72,6 +73,7 @@ const UserSchema = new mongoose.Schema(
     email: { type: String, required: true },
     role: { type: String, required: true },
     avatarUrl: { type: String },
+    tokenVersion: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
