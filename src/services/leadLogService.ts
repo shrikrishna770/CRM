@@ -23,6 +23,8 @@ export class LeadLogService {
           timestamp: l.timestamp,
         }));
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in getLogs. Falling back to JSON database:', err);
       }
     }
@@ -48,6 +50,8 @@ export class LeadLogService {
           timestamp: l.timestamp,
         }));
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in getLogsByLeadId. Falling back to JSON database:', err);
       }
     }
@@ -76,6 +80,8 @@ export class LeadLogService {
           timestamp,
         };
       } catch (err) {
+        // In production a database failure must be loud: the JSON files are read-only/ephemeral there.
+        if (process.env.NODE_ENV === 'production') throw err;
         console.warn('MongoDB failed in createLog. Falling back to JSON database:', err);
       }
     }
@@ -89,6 +95,25 @@ export class LeadLogService {
     logs.push(newLog);
     await writeJsonData(this.FILENAME, logs);
     return newLog;
+  }
+
+  /** Writes many logs at once (bulk import / bulk assign). One insert per 1000 logs. */
+  static async createMany(items: Omit<LeadLog, 'id' | 'timestamp'>[]): Promise<void> {
+    if (items.length === 0) return;
+    if (DB_ENABLED) {
+      try {
+        await connectToDatabase();
+        const timestamp = new Date().toISOString();
+        const base = Date.now();
+        const docs = items.map((l, i) => ({ ...l, id: `log_${base}_${i}_${Math.floor(Math.random() * 1e6)}`, timestamp }));
+        for (let i = 0; i < docs.length; i += 1000) await MongoLeadLog.insertMany(docs.slice(i, i + 1000));
+        return;
+      } catch (err) {
+        if (process.env.NODE_ENV === 'production') throw err;
+        console.warn('MongoDB failed in createMany logs. Falling back to JSON database:', err);
+      }
+    }
+    for (const item of items) await this.createLog(item);
   }
 
   /** Logs of the given types inside [from, to] (ISO strings) – used by performance reports. */

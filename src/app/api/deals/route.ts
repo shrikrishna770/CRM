@@ -3,6 +3,7 @@ import { DealService } from '@/services/dealService';
 import { LeadLogService } from '@/services/leadLogService';
 import { LeadService } from '@/services/leadService';
 import { requireUser } from '@/lib/session';
+import { DEAL_STAGE_IDS } from '@/lib/validation';
 
 export async function GET(request: Request) {
   try {
@@ -33,6 +34,21 @@ export async function POST(request: Request) {
       if (!lead || lead.assignedTo !== user.id) {
         return NextResponse.json({ message: 'You can only convert leads assigned to you' }, { status: 403 });
       }
+    }
+
+    const value = Number(dealData.value);
+    const probability = dealData.probability === undefined ? 100 : Number(dealData.probability);
+    if (dealData.stage && !DEAL_STAGE_IDS.includes(dealData.stage)) {
+      return NextResponse.json({ message: 'Invalid deal stage' }, { status: 400 });
+    }
+    if (dealData.value !== undefined && (!Number.isFinite(value) || value < 0)) {
+      return NextResponse.json({ message: 'Deal value must be a positive number' }, { status: 400 });
+    }
+    if (!Number.isFinite(probability) || probability < 0 || probability > 100) {
+      return NextResponse.json({ message: 'Probability must be between 0 and 100' }, { status: 400 });
+    }
+    if (typeof dealData.title === 'string' && dealData.title.length > 300) {
+      return NextResponse.json({ message: 'Deal title is too long' }, { status: 400 });
     }
 
     if (!dealData.title || !dealData.value) {

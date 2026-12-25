@@ -4,6 +4,7 @@ import { LeadLogService } from '@/services/leadLogService';
 import { requireUser } from '@/lib/session';
 import { Lead, CallOutcome, User } from '@/types';
 import { CALL_OUTCOMES } from '@/lib/constants';
+import { validateLeadUpdate } from '@/lib/validation';
 
 const canAccess = (user: User, lead: Lead) => user.role !== 'sales_rep' || lead.assignedTo === user.id;
 
@@ -43,15 +44,18 @@ export async function PUT(
     let allowedUpdates: Partial<Lead> = {};
 
     if (isAdmin) {
-      // Admin can update contact fields, but assignment goes through /api/leads/assign
-      const { assignedTo, assignedToName, assignedAt, ...rest } = data as any;
-      allowedUpdates = { ...rest };
+      // Admin can edit contact/pipeline fields (whitelisted + validated); assignment goes through /api/leads/assign
+      const checked = validateLeadUpdate(data as Record<string, any>);
+      if (checked.error) return NextResponse.json({ message: checked.error }, { status: 400 });
+      allowedUpdates = checked.value as Partial<Lead>;
     } else {
       // Everyone else can ONLY update the call workflow fields
+      const checked = validateLeadUpdate(data as Record<string, any>, ['leadStatus', 'followUpStatus', 'remark']);
+      if (checked.error) return NextResponse.json({ message: checked.error }, { status: 400 });
       allowedUpdates = {
-        leadStatus: data.leadStatus ?? existingLead.leadStatus,
-        followUpStatus: data.followUpStatus ?? existingLead.followUpStatus,
-        remark: data.remark ?? existingLead.remark,
+        leadStatus: (checked.value!.leadStatus ?? existingLead.leadStatus) as Lead['leadStatus'],
+        followUpStatus: (checked.value!.followUpStatus ?? existingLead.followUpStatus) as Lead['followUpStatus'],
+        remark: (checked.value!.remark ?? existingLead.remark) as string,
       };
     }
 

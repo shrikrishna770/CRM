@@ -83,6 +83,19 @@ function reviveDates(obj: AnyDoc): AnyDoc {
   return obj;
 }
 
+/** Supports the update forms the app uses: a plain object, `$set` and `$inc`. */
+function applyUpdate(doc: AnyDoc, update: AnyDoc): AnyDoc {
+  const next: AnyDoc = { ...doc };
+  if (update.$set || update.$inc) {
+    Object.assign(next, update.$set ?? {});
+    for (const [k, v] of Object.entries(update.$inc ?? {})) next[k] = (Number(next[k]) || 0) + Number(v);
+  } else {
+    Object.assign(next, update);
+  }
+  next.updatedAt = new Date();
+  return next;
+}
+
 export function createSqliteModel(table: string) {
   ensureTable(table);
 
@@ -189,7 +202,7 @@ export function createSqliteModel(table: string) {
       return new Query((_sort, lean) => {
         const r = loadAll().find((x) => matches(x.doc, filter));
         if (!r) return null;
-        const updated = { ...r.doc, ...(update.$set ?? update), updatedAt: new Date() };
+        const updated = applyUpdate(r.doc, update);
         persist(r.rowid, updated);
         return lean ? updated : wrap(r.rowid, updated);
       });
@@ -218,7 +231,7 @@ export function createSqliteModel(table: string) {
       const db = getDb();
       db.exec('BEGIN');
       try {
-        for (const r of rows) persist(r.rowid, { ...r.doc, ...(update.$set ?? update), updatedAt: new Date() });
+        for (const r of rows) persist(r.rowid, applyUpdate(r.doc, update));
         db.exec('COMMIT');
       } catch (e) {
         db.exec('ROLLBACK');

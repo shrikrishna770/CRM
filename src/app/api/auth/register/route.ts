@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
+import { allow, clientIp } from '@/lib/rate-limit';
 import { UserService } from '@/services/userService';
 
 export async function POST(request: Request) {
+  if (!allow(`register:${clientIp(request)}`, 5, 10 * 60 * 1000)) {
+    return NextResponse.json({ message: 'Too many attempts. Please wait a few minutes and try again.' }, { status: 429 });
+  }
   try {
     const { name, email } = await request.json();
 

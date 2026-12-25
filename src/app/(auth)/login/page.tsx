@@ -159,7 +159,7 @@ export default function LoginPage() {
               </h2>
               
               <p className="text-slate-500 text-xs mb-8 font-medium">
-                Don't have an account?{' '}
+                Don&apos;t have an account?{' '}
                 <Link href="/register" className="text-[#1b55e2] font-semibold hover:underline">
                   Request access
                 </Link>

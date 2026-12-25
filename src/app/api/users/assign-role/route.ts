@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
+import { SUPER_ADMIN_EMAIL } from '@/lib/config';
 import { UserService } from '@/services/userService';
 import { UserRole } from '@/types';
 import { requireUser } from '@/lib/session';
+import { ROLE_IDS } from '@/lib/validation';
+
 
 export async function POST(request: Request) {
   try {
@@ -15,6 +18,15 @@ export async function POST(request: Request) {
         { message: 'Email and role are required' },
         { status: 400 }
       );
+    }
+    if (!ROLE_IDS.includes(role)) {
+      return NextResponse.json({ message: `Invalid role "${role}"` }, { status: 400 });
+    }
+    if (String(email).toLowerCase() === SUPER_ADMIN_EMAIL && role !== 'admin') {
+      return NextResponse.json({ message: 'The super administrator must stay an admin' }, { status: 400 });
+    }
+    if (String(email).toLowerCase() === auth.user.email.toLowerCase() && role !== auth.user.role) {
+      return NextResponse.json({ message: 'You cannot change your own role' }, { status: 400 });
     }
 
     const updatedUser = await UserService.assignRole(email, role);
@@ -55,7 +67,7 @@ export async function DELETE(request: Request) {
     // Safety check: protect super admin
     const users = await UserService.getUsers();
     const targetUser = users.find(u => u.id === id);
-    if (targetUser && targetUser.email.toLowerCase() === 'shrikrishna24@navgurukul.org') {
+    if (targetUser && targetUser.email.toLowerCase() === SUPER_ADMIN_EMAIL) {
       return NextResponse.json(
         { message: 'Cannot delete the super administrator' },
         { status: 400 }

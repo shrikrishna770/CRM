@@ -3,6 +3,7 @@ import { LeadService } from '@/services/leadService';
 import { UserService } from '@/services/userService';
 import { requireUser } from '@/lib/session';
 import { ASSIGNABLE_ROLES } from '@/lib/constants';
+import { startOfDay } from '@/lib/tz';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,9 +35,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'No valid employees selected' }, { status: 400 });
     }
 
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const since = startOfToday.toISOString();
+    const since = startOfDay().toISOString(); // business day in the company timezone (IST by default)
 
     // Remaining capacity per employee today
     const slots = new Map<string, number>();
@@ -73,8 +72,9 @@ export async function POST(request: Request) {
     const assigned = [];
     for (const e of employees) {
       const ids = buckets.get(e.id)!;
-      if (ids.length) await LeadService.assignMany(ids, { id: e.id, name: e.name });
-      assigned.push({ employeeId: e.id, name: e.name, assigned: ids.length });
+      // atomic claim: leads taken by a concurrent request in the meantime are skipped, not double-assigned
+      const claimed = ids.length ? await LeadService.assignMany(ids, { id: e.id, name: e.name }, { onlyUnassigned: true }) : 0;
+      assigned.push({ employeeId: e.id, name: e.name, assigned: claimed });
     }
     const totalAssigned = assigned.reduce((a, b) => a + b.assigned, 0);
 

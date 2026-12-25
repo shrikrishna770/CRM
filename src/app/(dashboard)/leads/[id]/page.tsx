@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Card, Button, Badge, Input } from '@/components/ui';
 import { UserRole, LeadStatus, FollowUpStatus, Lead, Deal, DealStage, LeadLog } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { Dialog } from '@/components/ui/Dialog';
+import { CallLogModal } from '@/components/leads/LeadActionModals';
 import { SupportWarningBanner } from '@/components/layout/SupportWarningBanner';
 
 import { formatCurrency } from '@/lib/utils';
@@ -97,6 +99,7 @@ export default function LeadDetailPage({
   const { id } = use(params);
 
   const [lead, setLead] = useState<Lead | null>(null);
+  const [callOpen, setCallOpen] = useState(false);
   const [associatedDeals, setAssociatedDeals] = useState<Deal[]>([]);
   const [currentRole, setCurrentRole] = useState<UserRole>('sales_rep'); // Default: Regular user
   const { user } = useAuth();
@@ -405,6 +408,31 @@ export default function LeadDetailPage({
           </div>
         )}
       </div>
+
+      {/* Assignment + call logging */}
+      {lead && !isSupport && (
+        <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/60 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-slate-300">
+            <span>
+              <span className="text-slate-500">Assigned to: </span>
+              <span className="font-medium text-slate-100">{lead.assignedToName || 'Unassigned'}</span>
+            </span>
+            {lead.assignedAt && (
+              <span>
+                <span className="text-slate-500">Since: </span>
+                {new Date(lead.assignedAt).toLocaleDateString()}
+              </span>
+            )}
+            {lead.callOutcome && (
+              <span>
+                <span className="text-slate-500">Last call: </span>
+                {lead.callOutcome.replace(/_/g, ' ')}
+              </span>
+            )}
+          </div>
+          <Button size="sm" onClick={() => setCallOpen(true)}>Log call</Button>
+        </div>
+      )}
 
       {/* Permission Context Banner */}
       {!isSupport && (
@@ -805,13 +833,21 @@ export default function LeadDetailPage({
 
       {/* POPUP MODAL: CREATE DEAL WHEN CLOSED WON */}
       {showDealModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-lg w-full shadow-2xl relative">
+        <Dialog
+          label="Create deal"
+          onClose={() => {
+            setShowDealModal(false);
+            setCreatedDealSuccess(false);
+          }}
+          panelClassName="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-lg w-full shadow-2xl relative outline-none"
+        >
             <button
               onClick={() => {
                 setShowDealModal(false);
                 setCreatedDealSuccess(false);
               }}
+              type="button"
+              aria-label="Close"
               className="absolute top-4 right-4 text-slate-400 hover:text-white p-1"
             >
               <X className="w-5 h-5" />
@@ -923,8 +959,10 @@ export default function LeadDetailPage({
                 </div>
               </div>
             )}
-          </div>
-        </div>
+        </Dialog>
+      )}
+      {callOpen && lead && (
+        <CallLogModal lead={lead} onClose={() => setCallOpen(false)} onDone={() => fetchLeadAndDeals()} />
       )}
     </div>
   );

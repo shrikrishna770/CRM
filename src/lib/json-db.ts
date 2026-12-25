@@ -8,8 +8,9 @@ export async function readJsonData<T>(filename: string): Promise<T> {
   try {
     const content = await fs.readFile(filePath, 'utf-8');
     return JSON.parse(content) as T;
-  } catch (error) {
-    console.error(`Error reading ${filename}:`, error);
+  } catch (error: any) {
+    // A missing file just means "no data yet" (e.g. users.json is not tracked in git)
+    if (error?.code !== 'ENOENT') console.error(`Error reading ${filename}:`, error);
     return [] as unknown as T;
   }
 }
